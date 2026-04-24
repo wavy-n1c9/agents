@@ -1,0 +1,172 @@
+[1m[0;36m
+╔══════════════════════════════════════════╗
+║        Claude Code Agent Pipeline        ║
+╚══════════════════════════════════════════╝[0m
+Task:    # Telegram Channel Search Service
+
+## Overview
+
+Build a FastAPI endpoint that searches for **publicly discoverable** Telegram channels using **Gemini with grounded queries**.
+
+The service must return up to `max_channels` **high-quality, unique** Telegram channel records matching the provided filters.
+
+This system is **not** expected to find literally all Telegram channels on the platform. The target is all **publicly discoverable** matching channels that can be found and validated through grounded web search.
+
+All created files put in a folder for this project `./projects/telegram_chats_search`. I have already put .env file with GEMINI_API_KEY there.
+
+## Input Parameters
+
+### Required
+- `max_channels`
+- `country` or `countries`
+
+### Optional
+- `language`
+- `category` or `categories`
+- `min_subscribers`
+- `max_subscribers`
+
+## Goal
+
+Return up to `max_channels` high-quality, unique Telegram channel records matching the filters.
+
+`max_channels` is an upper bound, not a quota. It is acceptable to return fewer channels if quality or completeness would otherwise drop below the required target.
+
+## Required Output Fields
+
+Each channel record must contain:
+- `title`
+- `telegram_link`
+- `contacts`
+- `subscriber_count`
+- `country_code`
+- `description`
+- `language`
+
+## Contacts Field Format
+
+`contacts` must be a list.
+
+Each item in `contacts` must be a dictionary with the following keys:
+- `contact`
+- `description`
+
+### Rules
+- `contact` = the contact link itself
+- `description` = description of that contact link
+- only valid links are allowed in `contacts`
+- if 2 or more owner contact links are found, each one must be returned as a separate dictionary inside the `contacts` list
+- if no valid owner contact links are reliably verified, `contacts` must be an empty list
+- do not return plain text usernames without a valid link
+- do not invent or normalize uncertain contacts into links unless the link is explicitly verifiable
+- `contacts` must contain only owner-related contacts, not unrelated links
+
+## Critical Quality Requirements
+
+1. At least **80% of returned channels** must contain **all required fields**.
+2. Information must be **evidence-based** and **not hallucinated**.
+3. The system must **never invent** Telegram links, contacts, subscriber counts, country, language, or descriptions.
+4. If a field cannot be reliably verified, it must be returned as `null`.
+5. For `contacts`, uncertainty must result in an **empty list**, not guessed entries.
+6. It is acceptable to return fewer than `max_channels` if quality or completeness would otherwise drop below target.
+7. All returned channels must be **unique**.
+
+## Critical Efficiency Requirements
+
+1. Use as few Gemini tokens and grounded queries as possible.
+2. Avoid broad redundant searches.
+3. Use early stopping once enough high-confidence channels are collected.
+4. Deduplication is a **mandatory** step in the pipeline and must happen before expensive enrichment or validation whenever possible.
+5. Reuse cached results whenever possible.
+
+## Critical System Behavior
+
+1. Retrieval must be **multi-stage**:
+   - first find candidate channels
+   - then validate and enrich only promising candidates
+2. Deduplication is required: all retrieved and returned channels must be unique.
+3. Unique means unique by canonical `telegram_link`; duplicate discoveries from different sources must be merged into one final record.
+4. Each returned record must be backed by grounded evidence.
+5. Deterministic validation must be applied wherever possible:
+   - Telegram links must match valid Telegram URL patterns
+   - every `contacts[].contact` value must be a valid link
+   - subscriber counts must be numeric if present
+   - country must be normalized to ISO code
+   - duplicate channels must be merged or removed by canonical `telegram_link`
+6. Records with conflicting or weak evidence should be rejected or partially null-filled, not guessed.
+
+## Required API Behavior
+
+### Endpoint
+- `POST /search-channels`
+
+### Input
+- search filters
+
+### Production Output
+- only validated, unique channel records
+- production output must **not** include quality stats
+
+## Testing and Evaluation Constraints
+
+1. Quality stats are required **only for test runs**, not for production responses.
+2. Agents should perform test runs on their own and save detailed performance stats into a `.csv` file.
+3. Maximum number of channels used in a test run is **50**.
+4. Testing should be token-conscious and grounded-query-conscious.
+5. Any tests not specifically requiring real Gemini behavior must use **mock-up data** instead of sending requests to Gemini.
+6. External dependencies should be mocked wherever possible to avoid unnecessary token usage and grounded queries.
+7. Real Gemini and grounded-query tests should be limited to the minimum needed to validate search quality and evidence-based extraction.
+8. Test-run quality stats and CSV generation must be implemented separately from the production response schema, so evaluation data does not leak into production output.
+
+## Required Test Metrics in CSV
+
+The `.csv` file must include:
+- `requested_max_channels`
+- `returned_channels`
+- `fully_complete_channels`
+- `completeness_rate`
+- `grounded_query_count`
+- `gemini_call_count`
+- `dropped_candidate_count`
+- `duplicate_candidate_count`
+- `unique_channels_after_dedup`
+- field-level fill rates
+- average confidence score
+- relevant failure or drop reason per test scenario
+
+## Documentation Constraints
+
+- Minimize unnecessary documentation output during development.
+- Do not spend effort on extensive docs, design writeups, or non-essential documentation artifacts.
+- Final documentation should be a brief `README.md` only.
+
+## README Must Describe
+
+- what the service does
+- endpoint(s)
+- input parameters
+- output format
+- how to run it
+- essential configuration only
+
+## Success Criteria
+
+The solution is successful only if it simultaneously achieves:
+- **>=80% completeness** on returned records
+- **no hallucinated fields**
+- strong evidence-backed output
+- controlled grounded-query and token usage
+- all returned channels are unique
+- stable structured JSON response for downstream systems
+- production responses do not contain quality stats
+- test results are saved in a detailed `.csv` file
+- only a brief functional `README.md` is produced as final documentation
+Project: none
+Log:     /c/Users/Admin/Desktop/claude agents/pipeline/logs/run_20260413_180337.log
+Started: Mon Apr 13 18:03:37     2026
+
+[1m[0;34m▶ Stage 1/4 — Architect[0m
+
+[0;36m  Running architect agent...[0m
+/c/Users/Admin/AppData/Roaming/npm/claude: line 15: exec: node: not found
+[0;31m✗ architect agent failed. Check /c/Users/Admin/Desktop/claude agents/pipeline/logs/run_20260413_180337.log for details.[0m

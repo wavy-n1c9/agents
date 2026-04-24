@@ -1,0 +1,202 @@
+[1m[0;36m
+╔══════════════════════════════════════════╗
+║        Claude Code Agent Pipeline        ║
+╚══════════════════════════════════════════╝[0m
+Task:    # Telegram Channel Search Service
+
+## Overview
+
+Build a FastAPI endpoint that searches for **publicly discoverable** Telegram channels using **Gemini with grounded queries**.
+
+The service must return up to `max_channels` **high-quality, unique** Telegram channel records matching the provided filters.
+
+This system is **not** expected to find literally all Telegram channels on the platform. The target is all **publicly discoverable** matching channels that can be found and validated through grounded web search.
+
+## Input Parameters
+
+### Required
+- `max_channels`
+- `country` or `countries`
+
+### Optional
+- `language`
+- `category` or `categories`
+- `min_subscribers`
+- `max_subscribers`
+
+## Goal
+
+Return up to `max_channels` high-quality, unique Telegram channel records matching the filters.
+
+`max_channels` is an upper bound, not a quota. It is acceptable to return fewer channels if quality or completeness would otherwise drop below the required target.
+
+## Required Output Fields
+
+Each channel record must contain:
+- `title`
+- `telegram_link`
+- `contacts`
+- `subscriber_count`
+- `country_code`
+- `description`
+- `language`
+
+## Contacts Field Format
+
+`contacts` must be a list.
+
+Each item in `contacts` must be a dictionary with the following keys:
+- `contact`
+- `description`
+
+### Rules
+- `contact` = the contact link itself
+- `description` = description of that contact link
+- only valid links are allowed in `contacts`
+- if 2 or more owner contact links are found, each one must be returned as a separate dictionary inside the `contacts` list
+- if no valid owner contact links are reliably verified, `contacts` must be an empty list
+- do not return plain text usernames without a valid link
+- do not invent or normalize uncertain contacts into links unless the link is explicitly verifiable
+- `contacts` must contain only owner-related contacts, not unrelated links
+
+## Critical Quality Requirements
+
+1. At least **80% of returned channels** must contain **all required fields**.
+2. Information must be **evidence-based** and **not hallucinated**.
+3. The system must **never invent** Telegram links, contacts, subscriber counts, country, language, or descriptions.
+4. If a field cannot be reliably verified, it must be returned as `null`.
+5. For `contacts`, uncertainty must result in an **empty list**, not guessed entries.
+6. It is acceptable to return fewer than `max_channels` if quality or completeness would otherwise drop below target.
+7. All returned channels must be **unique**.
+
+## Critical Efficiency Requirements
+
+1. Use as few Gemini tokens and grounded queries as possible.
+2. Avoid broad redundant searches.
+3. Use early stopping once enough high-confidence channels are collected.
+4. Deduplication is a **mandatory** step in the pipeline and must happen before expensive enrichment or validation whenever possible.
+5. Reuse cached results whenever possible.
+
+## Critical System Behavior
+
+1. Retrieval must be **multi-stage**:
+   - first find candidate channels
+   - then validate and enrich only promising candidates
+2. Deduplication is required: all retrieved and returned channels must be unique.
+3. Unique means unique by canonical `telegram_link`; duplicate discoveries from different sources must be merged into one final record.
+4. Each returned record must be backed by grounded evidence.
+5. Deterministic validation must be applied wherever possible:
+   - Telegram links must match valid Telegram URL patterns
+   - every `contacts[].contact` value must be a valid link
+   - subscriber counts must be numeric if present
+   - country must be normalized to ISO code
+   - duplicate channels must be merged or removed by canonical `telegram_link`
+6. Records with conflicting or weak evidence should be rejected or partially null-filled, not guessed.
+
+## Required API Behavior
+
+### Endpoint
+- `POST /search-channels`
+
+### Input
+- search filters
+
+### Production Output
+- only validated, unique channel records
+- production output must **not** include quality stats
+
+## Testing and Evaluation Constraints
+
+1. Quality stats are required **only for test runs**, not for production responses.
+2. Agents should perform test runs on their own and save detailed performance stats into a `.csv` file.
+3. Maximum number of channels used in a test run is **50**.
+4. Testing should be token-conscious and grounded-query-conscious.
+5. Any tests not specifically requiring real Gemini behavior must use **mock-up data** instead of sending requests to Gemini.
+6. External dependencies should be mocked wherever possible to avoid unnecessary token usage and grounded queries.
+7. Real Gemini and grounded-query tests should be limited to the minimum needed to validate search quality and evidence-based extraction.
+8. Test-run quality stats and CSV generation must be implemented separately from the production response schema, so evaluation data does not leak into production output.
+
+## Required Test Metrics in CSV
+
+The `.csv` file must include:
+- `requested_max_channels`
+- `returned_channels`
+- `fully_complete_channels`
+- `completeness_rate`
+- `grounded_query_count`
+- `gemini_call_count`
+- `dropped_candidate_count`
+- `duplicate_candidate_count`
+- `unique_channels_after_dedup`
+- field-level fill rates
+- average confidence score
+- relevant failure or drop reason per test scenario
+
+## Documentation Constraints
+
+- Minimize unnecessary documentation output during development.
+- Do not spend effort on extensive docs, design writeups, or non-essential documentation artifacts.
+- Final documentation should be a brief `README.md` only.
+
+## README Must Describe
+
+- what the service does
+- endpoint(s)
+- input parameters
+- output format
+- how to run it
+- essential configuration only
+
+## Success Criteria
+
+The solution is successful only if it simultaneously achieves:
+- **>=80% completeness** on returned records
+- **no hallucinated fields**
+- strong evidence-backed output
+- controlled grounded-query and token usage
+- all returned channels are unique
+- stable structured JSON response for downstream systems
+- production responses do not contain quality stats
+- test results are saved in a detailed `.csv` file
+- only a brief functional `README.md` is produced as final documentation
+Project: none
+Log:     /c/Users/Admin/Desktop/claude agents/pipeline/logs/run_20260413_131605.log
+Started: Mon Apr 13 13:16:06     2026
+
+[1m[0;34m▶ Stage 1/4 — Architect[0m
+
+[0;36m  Running architect agent...[0m
+{"type":"result","subtype":"success","is_error":false,"duration_ms":344746,"duration_api_ms":343431,"num_turns":10,"result":"The plan has been written to `/c/Users/Admin/Desktop/claude agents/pipeline/shared/plan.md`. Here's a summary of what it covers:\n\n---\n\n## Plan Summary\n\n### Architecture\nA **4-stage pipeline** FastAPI service:\n1. **Discovery** — Targeted Gemini grounded-search prompts produce a list of candidate Telegram channels (up to 3 prompts, early-stop when 3× target collected)\n2. **Deduplication** — Canonical link normalization (`https://t.me/username`) before any expensive enrichment calls\n3. **Enrichment** — One grounded Gemini call per unique candidate, structured JSON output for all 7 fields (early-stop at 1.5× target)\n4. **Validation** — Deterministic checks: regex on links, ISO code lookup, URL validation for contacts, numeric parsing for subscriber counts, confidence scoring, drop logic\n\n### Key Design Decisions\n- **`SearchResponse`** (production) has only `channels: List[ChannelRecord]` — stats can never leak\n- **`PipelineStats`** (dataclass) lives only in test paths and the CSV writer\n- **`GeminiClient`** wraps the `google-generativeai` SDK with async support via `asyncio.to_thread`, tracks call/query counts\n- All 23 project files have precise paths under `pipeline/project/`\n- **31 test scenarios** covering happy path, all edge cases, validation logic, API contract, CSV correctness, and one minimal real-Gemini integration test (auto-skipped if no API key)\n- **35 edge cases** explicitly enumerated — including null contacts, K/M/B subscriber strings, @-prefix links, merged country/category inputs, subscriber range filters, and Gemini error propagation","stop_reason":"end_turn","session_id":"f30d4832-0311-4a22-af20-c45e988fe7be","total_cost_usd":0.53163255,"usage":{"input_tokens":8,"cache_creation_input_tokens":50347,"cache_read_input_tokens":132191,"output_tokens":20210,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":50347,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[{"input_tokens":1,"output_tokens":418,"cache_read_input_tokens":36558,"cache_creation_input_tokens":13789,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":13789},"type":"message"}],"speed":"standard"},"modelUsage":{"claude-sonnet-4-6":{"inputTokens":8,"outputTokens":20210,"cacheReadInputTokens":132191,"cacheCreationInputTokens":50347,"webSearchRequests":0,"costUSD":0.53163255,"contextWindow":200000,"maxOutputTokens":32000}},"permission_denials":[],"terminal_reason":"completed","fast_mode_state":"off","uuid":"19a9ef54-1ee5-4e86-9f33-2d8b113e1552"}
+[0;32m✓ architect agent finished[0m
+[0;32m✓ Plan written to shared/plan.md[0m
+
+[1m[0;34m▶ Stage 2/4 — Coder[0m
+
+[0;36m  Running coder agent...[0m
+{"type":"result","subtype":"success","is_error":false,"duration_ms":570084,"duration_api_ms":568107,"num_turns":42,"result":"All 23 files are in place. Here's a summary of everything implemented:\n\n---\n\n## Implementation Complete\n\nAll **23 files** from the plan have been created at the exact specified paths under `project/`:\n\n### Core application files\n| # | File | Purpose |\n|---|------|---------|\n| 1 | `models.py` | All Pydantic models: `SearchFilters`, `ChannelRecord`, `SearchResponse`, `ChannelCandidate`, `PipelineStats`, etc. |\n| 2 | `gemini_client.py` | `GeminiClient` async wrapper with grounding support, counter tracking, `GeminiError`, and `get_gemini_client()` factory |\n| 3 | `pipeline/__init__.py` | Empty package init |\n| 4 | `pipeline/discovery.py` | Stage 1: prompt building (≤3), grounded queries, JSON parsing with fence/regex fallback |\n| 5 | `pipeline/deduplication.py` | Stage 2: link canonicalization (`http→https`, `telegram.me→t.me`, `@`-strip, trailing slash), unique-key dedup |\n| 6 | `pipeline/enrichment.py` | Stage 3: per-channel enrichment prompts, parsing (list→first-element handling), early-stop at `max_channels * 1.5` |\n| 7 | `pipeline/validation.py` | Stage 4: all field validators, `ISO_COUNTRY_CODES` frozenset (249 codes), confidence scoring, drop logic |\n| 8 | `pipeline/orchestrator.py` | Full 4-stage pipeline + post-validation dedup + subscriber filter (null-safe) + truncation |\n| 9 | `test_runner.py` | 6 test scenarios, CSV output to `test_results/run_{timestamp}.csv` |\n| 10 | `main.py` | FastAPI app: `POST /search-channels` (no stats leak), `GET /health`, 500/502 error handling |\n| 11 | `requirements.txt` | All dependencies with minimum version pins |\n| 12 | `README.md` | Full service documentation |\n\n### Test files (11)\n`conftest.py` (with `MockGeminiClient`), `test_models.py`, `test_validation.py`, `test_deduplication.py`, `test_discovery.py`, `test_enrichment.py`, `test_orchestrator.py`, `test_api.py`, `test_csv_output.py`, `test_integration_real.py` — all using mocked data except the one integration test that skips if `GEMINI_API_KEY` is absent.\n\n### Implementation notes\nWritten to `/c/Users/Admin/Desktop/claude agents/pipeline/shared/implementation_notes.md` with per-file explanations and a note on the single assumption made (Pydantic BaseModel vs dataclass for `ChannelCandidate`).","stop_reason":"end_turn","session_id":"50dbcb18-96de-49d7-afde-7736e6b6ccb5","total_cost_usd":1.4708379000000003,"usage":{"input_tokens":43,"cache_creation_input_tokens":59274,"cache_read_input_tokens":1999538,"output_tokens":43238,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":59274,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[{"input_tokens":1,"output_tokens":709,"cache_read_input_tokens":77506,"cache_creation_input_tokens":649,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":649},"type":"message"}],"speed":"standard"},"modelUsage":{"claude-sonnet-4-6":{"inputTokens":43,"outputTokens":43238,"cacheReadInputTokens":1999538,"cacheCreationInputTokens":59274,"webSearchRequests":0,"costUSD":1.4708379000000003,"contextWindow":200000,"maxOutputTokens":32000}},"permission_denials":[],"terminal_reason":"completed","fast_mode_state":"off","uuid":"9d822ed1-0bd2-42f0-b363-0aa22163a697"}
+[0;32m✓ coder agent finished[0m
+[0;32m✓ Implementation complete[0m
+
+[1m[0;34m▶ Stage 3/4 — Reviewer[0m
+  Review attempt 1 of 3...
+
+[0;36m  Running reviewer agent...[0m
+{"type":"result","subtype":"success","is_error":false,"duration_ms":384150,"duration_api_ms":383470,"num_turns":27,"result":"The review is complete. Here's a summary of my findings:\n\n## Review Summary — STATUS: NEEDS_CHANGES\n\nI read all 23 files listed in `implementation_notes.md` and checked them against every item in the plan's Review Checklist and Edge Cases sections. The implementation is overwhelmingly correct and complete — all four pipeline stages work as specified, all edge cases from the plan are handled, test isolation is solid, and the production endpoint never leaks stats.\n\n**One real functional defect (Issue #1 — must fix):**\n\nIn `orchestrator.py`, when `discover_candidates()` returns an empty list the code returns `([], _minimal_stats)` where `_minimal_stats` hardcodes `grounded_query_count=0` / `gemini_call_count=0`. But the Gemini discovery prompts *already fired* before that check. The empty-dedup path (lines 179-183) correctly uses `compute_pipeline_stats(..., client, ...)` to read the real counters — the empty-discovery path must do the same, or the `test_runner.py` CSV will silently misreport 0 Gemini calls for scenarios where discovery returned nothing.\n\n**Five dead-code issues (Issues #2–6 — minor but should be cleaned up):**\n\n- `main.py`: unused `import os` and `asynccontextmanager` (copied from the plan template)\n- `test_orchestrator.py`: unused `import pytest_asyncio`\n- `test_api.py` and `test_csv_output.py`: `AsyncMock` imported but never used\n- `orchestrator.py` `_merge_records`: `primary_conf` variable assigned but never read","stop_reason":"end_turn","session_id":"4352d295-a168-40f7-a19f-393e44a6d0f3","total_cost_usd":0.874413,"usage":{"input_tokens":14,"cache_creation_input_tokens":85140,"cache_read_input_tokens":628070,"output_tokens":24445,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":85140,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[{"input_tokens":1,"output_tokens":395,"cache_read_input_tokens":82196,"cache_creation_input_tokens":21957,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":21957},"type":"message"}],"speed":"standard"},"modelUsage":{"claude-sonnet-4-6":{"inputTokens":14,"outputTokens":24445,"cacheReadInputTokens":628070,"cacheCreationInputTokens":85140,"webSearchRequests":0,"costUSD":0.874413,"contextWindow":200000,"maxOutputTokens":32000}},"permission_denials":[],"terminal_reason":"completed","fast_mode_state":"off","uuid":"2a7e9314-45d8-4113-b44b-d9caea873e81"}
+[0;32m✓ reviewer agent finished[0m
+[1;33m⚠ Reviewer found issues (attempt 1)[0m
+  Sending back to Coder for fixes...
+
+[0;36m  Running coder agent...[0m
+{"type":"result","subtype":"success","is_error":false,"duration_ms":80484,"duration_api_ms":80037,"num_turns":20,"result":"All six issues from the Reviewer have been fixed. Here's a summary of every change made:\n\n---\n\n### Fixes applied\n\n| # | File | Change |\n|---|------|--------|\n| 1 | `project/pipeline/orchestrator.py` | Replaced `return [], _minimal_stats` (with zeroed counters) in the empty-discovery early-exit path with `return [], compute_pipeline_stats(filters, [], [], 0, 0, 0, client, [])` — this now reads the real `client.grounded_query_count` and `client.gemini_call_count` accumulated during `discover_candidates()`, producing accurate CSV stats |\n| 2 | `project/main.py` | Removed the two unused imports `import os` and `from contextlib import asynccontextmanager` |\n| 3 | `project/tests/test_orchestrator.py` | Removed unused `import pytest_asyncio` — the file uses `@pytest.mark.asyncio` from the `pytest` namespace directly |\n| 4 | `project/tests/test_api.py` | Removed `AsyncMock` from `from unittest.mock import AsyncMock, patch` — all mock pipelines are plain `async def` functions |\n| 5 | `project/tests/test_csv_output.py` | Same as Issue 4 — removed unused `AsyncMock` from the import |\n| 6 | `project/pipeline/orchestrator.py` | Removed dead `primary_conf = confidence_a` / `primary_conf = confidence_b` assignments in `_merge_records()` — the variable was assigned but never read (merged confidence comes from `compute_confidence(merged)` instead) |\n\n`implementation_notes.md` has been updated with a detailed **\"Review fixes\"** section describing each issue and the exact change made.","stop_reason":"end_turn","session_id":"059874ca-acd0-4db0-83ae-d1bedc163ce9","total_cost_usd":0.25788075,"usage":{"input_tokens":10,"cache_creation_input_tokens":27369,"cache_read_input_tokens":261390,"output_tokens":5120,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":27369,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[{"input_tokens":1,"output_tokens":434,"cache_read_input_tokens":46231,"cache_creation_input_tokens":1578,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1578},"type":"message"}],"speed":"standard"},"modelUsage":{"claude-sonnet-4-6":{"inputTokens":10,"outputTokens":5120,"cacheReadInputTokens":261390,"cacheCreationInputTokens":27369,"webSearchRequests":0,"costUSD":0.25788075,"contextWindow":200000,"maxOutputTokens":32000}},"permission_denials":[],"terminal_reason":"completed","fast_mode_state":"off","uuid":"e5e6e4d5-e5e8-488d-9091-e08080a5137d"}
+[0;32m✓ coder agent finished[0m
+  Review attempt 2 of 3...
+
+[0;36m  Running reviewer agent...[0m
+{"type":"result","subtype":"success","is_error":false,"duration_ms":298002,"duration_api_ms":296942,"num_turns":30,"result":"**STATUS: APPROVED**\n\nHere is my full review findings:\n\n---\n\n### Review Checklist — all 20 items passed\n\n1. **No stats in production response** — `main.py` uses `response_model=SearchResponse`; `SearchResponse` contains only `channels: List[ChannelRecord]`. `PipelineStats` is unreachable from that schema. ✅\n2. **No hallucination path** — Every `ChannelRecord` field is populated exclusively from the parsed Gemini response dict via the validator functions, with `None` as fallback. ✅\n3. **Telegram link regex** — `TELEGRAM_LINK_RE = r'^https://t\\.me/[a-zA-Z][a-zA-Z0-9_]{3,31}$'` exactly matches the Step 6 spec (4–32 chars). Rejects digit-start, too-short, too-long, and path-containing usernames. ✅\n4. **ISO country code completeness** — Frozenset has 249 entries; spot-checked US, DE, BR, IN, GB all present. ✅\n5. **Deduplication before enrichment** — `deduplicate_candidates` is called on line 172, `enrich_channels` on line 184. ✅\n6. **Post-validation dedup** — `deduped_map` pass executed after the validation loop and before `[:filters.max_channels]` slice. ✅\n7. **Early stopping in discovery** — `if len(candidates) >= filters.max_channels * 3: break` evaluated *after* appending each prompt's results. ✅\n8. **Early stopping in enrichment** — `if success_count >= threshold: break` is inside the per-candidate loop. ✅\n9. **Subscriber filter null-safety** — `if sc is None: filtered_records.append(record); continue` explicitly keeps `None`-subscriber records. ✅\n10. **`contacts` default is `[]`** — `ChannelRecord.contacts: List[ContactItem] = []` (Pydantic v2 handles mutable defaults correctly); `validate_contacts` always returns a list. ✅\n11. **`max_channels` capping** — `final_records[:filters.max_channels]` with no off-by-one. ✅\n12. **Test isolation** — All non-real tests use `MockGeminiClient` or `patch`. Zero real SDK/HTTP calls. ✅\n13. **Real Gemini test properly skipped** — `@pytest.mark.skipif(not os.getenv(\"GEMINI_API_KEY\"), ...)` ✅\n14. **CSV column completeness** — `CSV_COLUMNS` has 20 entries: all 7 fill-rate columns, `avg_confidence_score`, `failure_reasons`, and all 10 count/rate fields. `build_csv_row` produces all 20 keys. ✅\n15. **Error propagation** — `RuntimeError` (missing key) → HTTP 500; `GeminiError` → HTTP 502. Both caught explicitly in `main.py`. ✅\n16. **`parse_discovery_response` never raises** — All JSON/regex failures caught; returns `[]`. ✅\n17. **`parse_enrichment_response` never raises** — All failure paths return `_null_result(fallback_link)`. ✅\n18. **`canonicalize_link` handles all cases** — `http→https`, `telegram.me→t.me`, `@`-strip, trailing slash, lowercasing, and `None`/empty input. ✅\n19. **`validate_subscriber_count` handles K/M/B** — Case-insensitive suffix multipliers; `1.5K→1500`, `2.3M→2300000`, `1.1B→1100000000`. ✅\n20. **`SearchFilters` validator for missing country** — `validate_country_present` model validator raises `ValueError` when both `country` and `countries` are None/empty. ✅\n\n---\n\n### Edge Cases — all 35 handled\n\nAll edge cases from section 4 are correctly addressed in the implementation (verified against `deduplication.py`, `validation.py`, `enrichment.py`, `orchestrator.py`, `main.py`, and `test_runner.py`).\n\n---\n\n### No defects found\n\nThe implementation is correct, complete, and well-tested. All plan specifications are implemented faithfully, all review-round fixes were applied cleanly (dead `primary_conf` variable, unused imports, inaccurate empty-discovery stats), and no new issues were introduced.","stop_reason":"end_turn","session_id":"2746edb4-1d23-4b02-b007-d91bc45988c4","total_cost_usd":0.7829023500000001,"usage":{"input_tokens":1806,"cache_creation_input_tokens":76339,"cache_read_input_tokens":723977,"output_tokens":18268,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":76339,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[{"input_tokens":1,"output_tokens":1107,"cache_read_input_tokens":97698,"cache_creation_input_tokens":327,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":327},"type":"message"}],"speed":"standard"},"modelUsage":{"claude-sonnet-4-6":{"inputTokens":1806,"outputTokens":18268,"cacheReadInputTokens":723977,"cacheCreationInputTokens":76339,"webSearchRequests":0,"costUSD":0.7829023500000001,"contextWindow":200000,"maxOutputTokens":32000}},"permission_denials":[],"terminal_reason":"completed","fast_mode_state":"off","uuid":"0a0cc7b0-397c-45df-8517-483afb557dfd"}
+[0;32m✓ reviewer agent finished[0m
+[0;32m✓ Code approved by Reviewer[0m
+
+[1m[0;34m▶ Stage 4/4 — Tester[0m
+
+[0;36m  Running tester agent...[0m
+[0;31m✗ tester agent failed. Check /c/Users/Admin/Desktop/claude agents/pipeline/logs/run_20260413_131605.log for details.[0m
